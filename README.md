@@ -71,7 +71,10 @@ val decode : Word8Vector.vector -> image   (* sniff + dispatch *)
 ```
 
 Malformed, truncated, or unsupported input raises `Image msg` (including PNG CRC
-/ zlib-checksum failures) rather than a generic `Match`/`Subscript`.
+/ zlib-checksum failures) rather than a generic `Match`/`Subscript`. A Netpbm
+header field (width, height, or maxval) outside the fixed 32-bit `int` range
+raises `Image` too — never `Overflow` — so decoding behaves identically under
+MLton (32-bit `int`) and Poly/ML (63-bit `int`).
 
 ## Example
 

@@ -59,6 +59,25 @@ struct
                          (fn (i,b) => if i = 2 then 0w10 (* RLE truecolor *) else b) v)
                     end)
 
+      val _ = Harness.section "out-of-range PNM header field"
+      (* A header dimension/maxval outside the fixed 32-bit `int` range must
+         fail with the documented `Image` exception on every compiler -- never
+         `Overflow`, which MLton's 32-bit `Int.fromString` raises past 2^31
+         while Poly/ML's 63-bit int silently accepts it.  This keeps decoding
+         identical (and total) under both compilers. *)
+      fun raisesImage thunk =
+        (ignore (thunk ()); false)
+          handle I.Image _ => true | _ => false
+      val () = Harness.check "12-digit width -> Image"
+                 (raisesImage (fn () =>
+                    I.decodePnm (Byte.stringToBytes "P6 999999999999 1 255 ")))
+      val () = Harness.check "width 2147483648 (2^31) -> Image"
+                 (raisesImage (fn () =>
+                    I.decodePnm (Byte.stringToBytes "P6 2147483648 1 255 ")))
+      val () = Harness.check "12-digit maxval -> Image"
+                 (raisesImage (fn () =>
+                    I.decodePnm (Byte.stringToBytes "P6 1 1 999999999999 ")))
+
       val _ = Harness.section "format detection"
       val () = Harness.check "detect returns NONE on garbage"
                  (I.detect (Word8Vector.fromList [0w0, 0w1]) = NONE)
