@@ -18,7 +18,7 @@ COLORDIR   := lib/github.com/sjqtentacles/sml-color
 TEST_MLB   := test/test.mlb
 SRCS       := $(wildcard $(INFLATEDIR)/* $(COLORDIR)/* src/* test/*.sml) $(TEST_MLB)
 
-.PHONY: all test poly test-poly all-tests example fixtures clean
+.PHONY: all test poly test-poly verify-identical all-tests example fixtures clean
 
 all: $(BIN)/test-mlton
 
@@ -43,7 +43,7 @@ test: $(BIN)/test-mlton
 poly test-poly:
 	printf 'use "$(INFLATEDIR)/inflate.sig";\nuse "$(INFLATEDIR)/inflate.sml";\nuse "$(COLORDIR)/color.sig";\nuse "$(COLORDIR)/color.sml";\nuse "src/image.sig";\nuse "src/image.sml";\nuse "test/harness.sml";\nuse "test/fixtures.sml";\nuse "test/support.sml";\nuse "test/test_ppm.sml";\nuse "test/test_bmp_tga.sml";\nuse "test/test_png.sml";\nuse "test/test_roundtrip.sml";\nuse "test/test_edge.sml";\nuse "test/entry.sml";\nuse "test/main.sml";\n' | $(POLY) -q --error-exit
 
-all-tests: test test-poly
+all-tests: test test-poly verify-identical
 
 fixtures:
 	python3 bin/gen_fixtures.py
@@ -53,3 +53,11 @@ $(BIN):
 
 clean:
 	rm -f $(BIN)/test-mlton
+
+# The dual-compiler contract: both suites must print byte-identical output.
+# Recursive make -s captures the raw suite stdout regardless of poly strategy.
+verify-identical:
+	$(MAKE) -s test > $(BIN)/out-mlton.txt
+	$(MAKE) -s test-poly > $(BIN)/out-poly.txt
+	diff $(BIN)/out-mlton.txt $(BIN)/out-poly.txt
+	@echo "byte-identical: OK"
