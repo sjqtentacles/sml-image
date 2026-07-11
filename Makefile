@@ -18,7 +18,7 @@ COLORDIR   := lib/github.com/sjqtentacles/sml-color
 TEST_MLB   := test/test.mlb
 SRCS       := $(wildcard $(INFLATEDIR)/* $(COLORDIR)/* src/* test/*.sml) $(TEST_MLB)
 
-.PHONY: all test poly test-poly verify-identical all-tests example fixtures clean
+.PHONY: all test poly test-poly verify-identical all-tests example fixtures clean example-poly
 
 all: $(BIN)/test-mlton
 
@@ -44,6 +44,10 @@ poly test-poly:
 	printf 'use "$(INFLATEDIR)/inflate.sig";\nuse "$(INFLATEDIR)/inflate.sml";\nuse "$(COLORDIR)/color.sig";\nuse "$(COLORDIR)/color.sml";\nuse "src/image.sig";\nuse "src/image.sml";\nuse "test/harness.sml";\nuse "test/fixtures.sml";\nuse "test/support.sml";\nuse "test/test_ppm.sml";\nuse "test/test_bmp_tga.sml";\nuse "test/test_png.sml";\nuse "test/test_roundtrip.sml";\nuse "test/test_edge.sml";\nuse "test/entry.sml";\nuse "test/main.sml";\n' | $(POLY) -q --error-exit
 
 all-tests: test test-poly verify-identical
+
+# Demos are top-level scripts; run them under Poly/ML via use-loading.
+example-poly:
+	sh tools/polybuild -r examples/sources.mlb
 
 fixtures:
 	python3 bin/gen_fixtures.py
