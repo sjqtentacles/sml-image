@@ -4,3 +4,10 @@
 
 # editor/OS noise
 .DS_Store
+
+# byte-identity / example scratch outputs
+/bin/out-mlton.txt
+/bin/out-poly.txt
+/bin/demo-out-mlton.txt
+/bin/demo-out-poly.txt
+/bin/test-time.txt
