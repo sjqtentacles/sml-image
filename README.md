@@ -1,5 +1,7 @@
 # sml-image
 
+[![CI](https://github.com/sjqtentacles/sml-image/actions/workflows/ci.yml/badge.svg)](https://github.com/sjqtentacles/sml-image/actions/workflows/ci.yml)
+
 Pure-Standard-ML **raster image codecs** over a single in-memory
 representation: 8-bit RGBA, row-major, top-left origin. No FFI, no C — just the
 Basis Library plus two pure-SML dependencies. Deterministic and byte-identical
