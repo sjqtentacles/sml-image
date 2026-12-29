@@ -17,7 +17,7 @@ compilers.*
 | Format | Decode | Encode |
 | ------ | :----: | :----: |
 | **PNM** (PPM `P3`/`P6`, PGM `P2`/`P5`) | yes | `P6` (PPM) & `P5` (PGM) |
-| **BMP** (uncompressed 24/32-bit, top-down & bottom-up) | yes | 32-bit top-down |
+| **BMP** (uncompressed 24/32-bit, 32-bit `BI_BITFIELDS`, top-down & bottom-up) | yes | 32-bit top-down, V4 header with alpha mask |
 | **TGA** (uncompressed truecolor, type 2, 24/32-bit) | yes | 32-bit |
 | **PNG** (8-bit gray / GA / RGB / RGBA; filters None/Sub/Up/Average/Paeth) | yes | 8-bit RGBA |
 
@@ -76,7 +76,10 @@ Malformed, truncated, or unsupported input raises `Image msg` (including PNG CRC
 / zlib-checksum failures) rather than a generic `Match`/`Subscript`. A Netpbm
 header field (width, height, or maxval) outside the fixed 32-bit `int` range
 raises `Image` too — never `Overflow` — so decoding behaves identically under
-MLton (32-bit `int`) and Poly/ML (63-bit `int`).
+MLton (32-bit `int`) and Poly/ML (63-bit `int`). The same goes for the other
+formats: an image whose RGBA data would exceed 2^31-1 bytes raises `Image`.
+`encodePng` rejects a zero width or height (invalid in PNG), and `encodeTga` a
+side above 65535.
 
 ## Example
 
@@ -104,12 +107,14 @@ Python's `zlib` with manual chunk assembly (`bin/gen_fixtures.py`), exercising
 every filter type (None/Sub/Up/Average/Paeth) and color type (grayscale,
 grayscale+alpha, RGB, RGBA) against a known raster. This validates the decoder
 against an independent encoder. BMP/TGA/PNM are checked via encode/decode
-round-trips and hand-built byte streams; edge cases cover 1×1 and 0-dimension
-images, BMP row padding, TGA origin/flip, out-of-range access, truncated files,
+round-trips and hand-built byte streams; edge cases cover 1×1, 0-dimension and
+oversized images, BMP channel masks, BMP row padding, TGA origin/flip, out-of-range access, truncated files,
 bad signatures, and checksum mismatches.
 
 ## Notes & limitations
 
+- BMP: the fourth byte of a 32-bit `BI_RGB` pixel is officially unused. It is read
+  as alpha unless it is 0 in every pixel, in which case the image is opaque.
 - PNG: 8-bit depth, non-interlaced. Palette (color type 3) and 16-bit depth are
   rejected with a clear error rather than mis-decoded.
 - The PNG encoder writes filter-None scanlines inside *stored* (uncompressed)

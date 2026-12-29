@@ -37,5 +37,28 @@ struct
       val () = Harness.check "P5 gray expands to r=g=b"
                  (I.getPixel g (0,0) = px (64,64,64,255)
                   andalso I.getPixel g (1,0) = px (200,200,200,255))
+
+      val _ = Harness.section "Netpbm malformed headers and samples"
+      fun rejects name s = checkImageExn name (fn () => I.decodePnm (text s))
+      val () = rejects "negative width" "P6 -1 1 255 "
+      val () = rejects "SML-style negative width" "P6 ~1 1 255 "
+      val () = rejects "digits followed by a letter" "P3 1x 1 255 1 2 3"
+      val () = rejects "sample above maxval" "P3 1 1 255 256 0 0"
+      val () = rejects "negative sample" "P3 1 1 255 0 0 -1"
+      val () = rejects "too few ASCII samples" "P3 1 1 255 1 2"
+      val () = rejects "too few binary samples" "P6 1 1 255 \001\002"
+      val () = rejects "P6 65536x65536" "P6 65536 65536 255 "
+      val () = rejects "P3 20000x20000 without samples" "P3 20000 20000 255 1 2 3"
+      val () = rejects "unknown magic P9" "P9 1 1 255 \001\002\003"
+      val () = rejects "bitmap magic P1" "P1 1 1 255 1 1 1"
+      val () = Harness.check "sample equal to maxval"
+                 (I.getPixel (I.decodePnm (text "P2 1 1 255 255")) (0,0)
+                  = px (255,255,255,255))
+      val () = Harness.check "comment directly after a number (ASCII)"
+                 (I.getPixel (I.decodePnm (text "P3 1#w h\n1 255#max\n1 2 3")) (0,0)
+                  = px (1,2,3,255))
+      val () = Harness.check "comment directly after maxval (binary)"
+                 (I.getPixel (I.decodePnm (text "P6 1 1 255#a b\n\001\002\003")) (0,0)
+                  = px (1,2,3,255))
     in () end
 end

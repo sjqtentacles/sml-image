@@ -26,4 +26,13 @@ struct
 
   fun checkData name (expected, actual) =
     Harness.check name (dataEq (expected, actual))
+
+  (* The thunk must raise `Image` itself, not Subscript/Size/Overflow/Inflate. *)
+  fun checkImageExn name thunk =
+    Harness.check name
+      ((ignore (thunk ()); false) handle I.Image _ => true | _ => false)
+
+  val bytes = Word8Vector.fromList
+  val text = Byte.stringToBytes
+  fun slice (v, i, n) = Word8VectorSlice.vector (Word8VectorSlice.slice (v, i, n))
 end
