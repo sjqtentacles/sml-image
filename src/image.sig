@@ -36,7 +36,7 @@ sig
 
   (* --- BMP --- *)
   val decodeBmp : Word8Vector.vector -> image
-  val encodeBmp : image -> Word8Vector.vector           (* 32-bit top-down, V4 header with alpha mask *)
+  val encodeBmp : image -> Word8Vector.vector           (* 32-bit top-down; V4 header with alpha mask unless fully opaque *)
 
   (* --- TGA --- *)
   val decodeTga : Word8Vector.vector -> image

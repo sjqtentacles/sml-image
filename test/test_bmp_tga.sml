@@ -90,6 +90,18 @@ struct
                  (bytes [0w108,0w0,0w0,0w0, 0w3,0w0,0w0,0w0, 0w0,0w0,0w0,0wxFF],
                   Word8Vector.concat [slice (enc, 14, SOME 4), slice (enc, 30, SOME 4),
                                       slice (enc, 66, SOME 4)])
+      (* the whole file: 14-byte file header, BITMAPINFOHEADER, BGRA pixels *)
+      val () = checkData "encodeBmp: opaque image has a plain 40-byte header"
+                 (bytes ([0wx42,0wx4D] @ le 62 @ le 0 @ le 54
+                         @ le 40 @ le 2 @ [0wxFF,0wxFF,0wxFF,0wxFF]
+                         @ [0w1,0w0,0w32,0w0] @ le 0 @ le 8 @ le 2835 @ le 2835
+                         @ le 0 @ le 0
+                         @ [0w30,0w20,0w10,0wxFF, 0w30,0w20,0w10,0wxFF]),
+                  I.encodeBmp (I.fill (2,1) (px (10,20,30,255))))
+      val () = Harness.check "encodeBmp: one translucent pixel selects the V4 header"
+                 (Word8Vector.sub (I.encodeBmp (I.setPixel (I.fill (2,2) (px (1,2,3,255)))
+                                                  (1,1) (px (1,2,3,254))), 14)
+                  = 0w108)
 
       val _ = Harness.section "BMP dimensions"
       val big = [0w0,0w0,0w0,0wx40]          (* 2^30 *)

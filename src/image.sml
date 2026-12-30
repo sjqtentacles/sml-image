@@ -358,21 +358,28 @@ struct
         val () = checkDims img
         val rowSize = width * 4
         val imageSize = rowSize * height
-        val dataOff = fileHdr + v4Hdr
+        fun opaque i = i >= imageSize
+                       orelse (W8V.sub (data, i + 3) = 0wxFF andalso opaque (i + 4))
+        (* An opaque image keeps the plain 40-byte header, which every reader
+           accepts. Only a BITMAPV4HEADER with BI_BITFIELDS declares the fourth
+           byte as alpha, so any other image needs that. *)
+        val plain = opaque 0
+        val dibHdr = if plain then infoHdr else v4Hdr
+        val dataOff = fileHdr + dibHdr
         val fileSize = dataOff + imageSize
-        (* BITMAPV4HEADER with BI_BITFIELDS: the only form that declares the
-           fourth byte as alpha *)
         val header =
           [0wx42, 0wx4D]                 (* 'BM' *)
           @ le32 fileSize @ le16 0 @ le16 0 @ le32 dataOff
-          @ le32 v4Hdr @ le32 width
+          @ le32 dibHdr @ le32 width
           @ le32w (W32.~ (W32.fromInt height))  (* negative height => top-down *)
-          @ le16 1 @ le16 32 @ le32w compBitfields @ le32 imageSize
+          @ le16 1 @ le16 32 @ le32w (if plain then compRgb else compBitfields)
+          @ le32 imageSize
           @ le32 2835 @ le32 2835 @ le32 0 @ le32 0
-          @ le32w 0wx00FF0000 @ le32w 0wx0000FF00
-          @ le32w 0wx000000FF @ le32w 0wxFF000000   (* R, G, B, A masks *)
-          @ le32w 0wx73524742                       (* LCS_sRGB *)
-          @ List.tabulate (48, fn _ => 0w0)         (* endpoints, gamma: unused *)
+          @ (if plain then []
+             else le32w 0wx00FF0000 @ le32w 0wx0000FF00
+                  @ le32w 0wx000000FF @ le32w 0wxFF000000   (* R, G, B, A masks *)
+                  @ le32w 0wx73524742                       (* LCS_sRGB *)
+                  @ List.tabulate (48, fn _ => 0w0))        (* endpoints, gamma: unused *)
         val hdrV = W8V.fromList header
         (* top-down, BGRA *)
         val body = W8V.tabulate (imageSize,

@@ -17,7 +17,7 @@ compilers.*
 | Format | Decode | Encode |
 | ------ | :----: | :----: |
 | **PNM** (PPM `P3`/`P6`, PGM `P2`/`P5`) | yes | `P6` (PPM) & `P5` (PGM) |
-| **BMP** (uncompressed 24/32-bit, 32-bit `BI_BITFIELDS`, top-down & bottom-up) | yes | 32-bit top-down, V4 header with alpha mask |
+| **BMP** (uncompressed 24/32-bit, 32-bit `BI_BITFIELDS`, top-down & bottom-up) | yes | 32-bit top-down (V4 header with alpha mask unless fully opaque) |
 | **TGA** (uncompressed truecolor, type 2, 24/32-bit) | yes | 32-bit |
 | **PNG** (8-bit gray / GA / RGB / RGBA; filters None/Sub/Up/Average/Paeth) | yes | 8-bit RGBA |
 
