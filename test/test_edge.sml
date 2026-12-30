@@ -23,15 +23,27 @@ struct
       val zeroW = I.fill (0, 3) (px (0,0,0,255))
       val () = Harness.check "0-width image has empty data"
                  (Word8Vector.length (#data zeroW) = 0)
-      val () = Harness.check "PNG round-trip of 0-dim image"
-                 (let val d = I.decodePng (I.encodePng zeroW)
+      (* zero is an invalid IHDR width or height in the PNG specification *)
+      val () = checkImageExn "encodePng rejects a 0-dim image"
+                 (fn () => I.encodePng zeroW)
+      val () = Harness.check "BMP round-trip of 0-dim image"
+                 (let val d = I.decodeBmp (I.encodeBmp zeroW)
                   in #width d = 0 andalso #height d = 3 end)
+      val () = checkImageExn "fill 65536x65536"
+                 (fn () => I.fill (65536, 65536) (px (0,0,0,0)))
 
       val _ = Harness.section "out-of-range pixel access"
       val () = Harness.checkRaises "getPixel beyond width"
                  (fn () => I.getPixel one (1, 0))
       val () = Harness.checkRaises "getPixel negative"
                  (fn () => I.getPixel one (~1, 0))
+      val short = { width = 1, height = 1, data = bytes [] } : I.image
+      val () = checkImageExn "getPixel on data of the wrong length"
+                 (fn () => I.getPixel short (0, 0))
+      val () = checkImageExn "setPixel on data of the wrong length"
+                 (fn () => I.setPixel short (0, 0) (px (0,0,0,0)))
+      val () = checkImageExn "getPixel when 4*width*height exceeds int"
+                 (fn () => I.getPixel { width = 65536, height = 65536, data = bytes [] } (0, 0))
 
       val _ = Harness.section "malformed PNG"
       val () = Harness.checkRaises "bad PNG signature"
@@ -48,6 +60,52 @@ struct
                         Word8Vector.mapi
                           (fn (i, b) => if i = 40 then b + 0w1 else b) v
                     in I.decodePng corrupt end)
+
+      val _ = Harness.section "PNG chunk checks"
+      val png = Fixtures.png_rgba_none    (* IHDR at 8, IDAT at 33, IEND at 80 *)
+      val head = slice (png, 0, SOME 8)
+      val iend = slice (png, Word8Vector.length png - 12, NONE)
+      fun be n = bytes [Word8.fromInt (n div 16777216), Word8.fromInt (n div 65536 mod 256),
+                        Word8.fromInt (n div 256 mod 256), Word8.fromInt (n mod 256)]
+      fun crcOf v =
+        let val c = Inflate.crc32 v
+            fun b s = Word8.fromInt (Word32.toInt (Word32.andb (Word32.>> (c, s), 0wxFF)))
+        in bytes [b 0w24, b 0w16, b 0w8, b 0w0] end
+      fun chunk (typ, payload) =
+        let val body = Word8Vector.concat [text typ, payload]
+        in Word8Vector.concat [be (Word8Vector.length payload), body, crcOf body] end
+      fun rebuild chunks = I.decodePng (Word8Vector.concat (head :: chunks @ [iend]))
+      fun ihdr (w, h) = chunk ("IHDR", Word8Vector.concat [w, h, bytes [0w8,0w6,0w0,0w0,0w0]])
+      val idatData = slice (png, 41, SOME 35)
+      val idat = chunk ("IDAT", idatData)
+      val okHdr = ihdr (be 3, be 2)
+      val () = checkImage "rebuilt file decodes"
+                 (Fixtures.width, Fixtures.height, Fixtures.expected)
+                 (rebuild [okHdr, idat])
+      fun flip i = Word8Vector.mapi (fn (j, b) => if i = j then b + 0w1 else b)
+      val () = checkImageExn "wrong IHDR CRC" (fn () => I.decodePng (flip 29 png))
+      val () = checkImageExn "wrong IDAT CRC" (fn () => I.decodePng (flip 76 png))
+      val () = checkImageExn "wrong CRC on an ignored chunk"
+                 (fn () => rebuild [okHdr, flip 9 (chunk ("tEXt", text "a\000b")), idat])
+      val () = checkImageExn "file cut inside IDAT"
+                 (fn () => I.decodePng (truncEnd (png, 20)))
+      val () = checkImageExn "wrong Adler-32 behind a valid CRC"
+                 (fn () => rebuild [okHdr, chunk ("IDAT", flip 34 idatData)])
+      val () = checkImageExn "zlib preset-dictionary stub"
+                 (fn () => rebuild [okHdr, chunk ("IDAT", bytes [0wx78,0wx20,0w0,0w0,0w0,0w0])])
+      val () = checkImageExn "no IDAT" (fn () => rebuild [okHdr])
+      val () = checkImageExn "short IHDR"
+                 (fn () => rebuild [chunk ("IHDR", bytes [0w0,0w0,0w0,0w1]), idat])
+      val () = checkImageExn "chunk length 2^32-1"
+                 (fn () => rebuild [okHdr, bytes [0wxFF,0wxFF,0wxFF,0wxFF], text "IDAT"])
+      val () = checkImageExn "chunk length 2^31-1"
+                 (fn () => rebuild [okHdr, bytes [0wx7F,0wxFF,0wxFF,0wxFF], text "IDAT"])
+      val () = checkImageExn "zero width" (fn () => rebuild [ihdr (be 0, be 2), idat])
+      val () = checkImageExn "zero height" (fn () => rebuild [ihdr (be 3, be 0), idat])
+      val () = checkImageExn "65536x65536"
+                 (fn () => rebuild [ihdr (be 65536, be 65536), idat])
+      val () = checkImageExn "width 2^32-1"
+                 (fn () => rebuild [ihdr (bytes [0wxFF,0wxFF,0wxFF,0wxFF], be 1), idat])
 
       val _ = Harness.section "malformed BMP / TGA"
       val () = Harness.checkRaises "bad BMP magic"
