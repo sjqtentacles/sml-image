@@ -117,5 +117,65 @@ struct
       val () = Harness.check "24-bit BMP without padding on the last row"
                  (at (I.decodeBmp (bmpFile (le 1, le 1, 0w24, 0, 54, [0w3,0w2,0w1]))) 0
                   = px (1,2,3,255))
+
+      val _ = Harness.section "24-bit BMP rows"
+      (* 3 pixels = 9 bytes, padded to 12; the padding bytes are not zero *)
+      val rowLow = [0w3,0w2,0w1, 0w6,0w5,0w4, 0w9,0w8,0w7, 0wxEE,0wxEE,0wxEE]
+      val rowHigh = [0w30,0w20,0w10, 0w60,0w50,0w40, 0w90,0w80,0w70, 0wxEE,0wxEE,0wxEE]
+      val want32 = bytes [0w10,0w20,0w30,0w255, 0w40,0w50,0w60,0w255, 0w70,0w80,0w90,0w255,
+                          0w1,0w2,0w3,0w255, 0w4,0w5,0w6,0w255, 0w7,0w8,0w9,0w255]
+      val bottomUp = bmpFile (le 3, le 2, 0w24, 0, 54, rowLow @ rowHigh)
+      val () = checkImage "24-bit bottom-up 3x2: last row of the file is the top"
+                 (3, 2, want32) (I.decodeBmp bottomUp)
+      val () = checkImage "24-bit top-down 3x2 (height -2)"
+                 (3, 2, want32)
+                 (I.decodeBmp (bmpFile (le 3, [0wxFE,0wxFF,0wxFF,0wxFF], 0w24, 0, 54,
+                                        rowHigh @ rowLow)))
+      val () = checkImageExn "24-bit 3x2 with the second row missing"
+                 (fn () => I.decodeBmp (bmpFile (le 3, le 2, 0w24, 0, 54, rowLow)))
+      val () = checkImage "pixel data offset beyond the header is honoured"
+                 (1, 1, bytes [0w1,0w2,0w3,0w255])
+                 (I.decodeBmp (bmpFile (le 1, le 1, 0w24, 0, 58, [0w9,0w9,0w9,0w9, 0w3,0w2,0w1,0w0])))
+      val () = checkImage "decode dispatches to BMP" (3, 2, want32) (I.decode bottomUp)
+
+      val _ = Harness.section "TGA origin and depth"
+      fun tga (idLen, bpp, desc, body) =
+        bytes ([idLen,0w0,0w2,0w0,0w0,0w0,0w0,0w0,0w0,0w0,0w0,0w0, 0w2,0w0,0w2,0w0, bpp, desc]
+               @ body)
+      (* BGR, four pixels in file order *)
+      val body24 = [0w3,0w2,0w1, 0w6,0w5,0w4, 0w9,0w8,0w7, 0w12,0w11,0w10]
+      val topFirst = bytes [0w1,0w2,0w3,0w255, 0w4,0w5,0w6,0w255,
+                            0w7,0w8,0w9,0w255, 0w10,0w11,0w12,0w255]
+      val bottomFirst = bytes [0w7,0w8,0w9,0w255, 0w10,0w11,0w12,0w255,
+                               0w1,0w2,0w3,0w255, 0w4,0w5,0w6,0w255]
+      val () = checkImage "24-bit, bottom-left origin (descriptor 0x00): rows flip"
+                 (2, 2, bottomFirst) (I.decodeTga (tga (0w0, 0w24, 0wx00, body24)))
+      val () = checkImage "24-bit, top-left origin (descriptor 0x20)"
+                 (2, 2, topFirst) (I.decodeTga (tga (0w0, 0w24, 0wx20, body24)))
+      val body32 = [0w3,0w2,0w1,0w100, 0w6,0w5,0w4,0w101, 0w9,0w8,0w7,0w102, 0w12,0w11,0w10,0w103]
+      val () = checkImage "32-bit, bottom-left origin keeps alpha with its pixel"
+                 (2, 2, bytes [0w7,0w8,0w9,0w102, 0w10,0w11,0w12,0w103,
+                               0w1,0w2,0w3,0w100, 0w4,0w5,0w6,0w101])
+                 (I.decodeTga (tga (0w0, 0w32, 0wx08, body32)))
+      val () = checkImage "the image ID field is skipped"
+                 (2, 2, topFirst)
+                 (I.decodeTga (tga (0w3, 0w24, 0wx20, [0wxAA,0wxBB,0wxCC] @ body24)))
+      val () = checkImageExn "24-bit body one byte short"
+                 (fn () => I.decodeTga (tga (0w0, 0w24, 0wx20, List.take (body24, 11))))
+      val () = checkImageExn "16 bits per pixel"
+                 (fn () => I.decodeTga (tga (0w0, 0w16, 0wx20, body24)))
+      val () = checkImageExn "colour-mapped file"
+                 (fn () => I.decodeTga (Word8Vector.mapi (fn (i, b) => if i = 1 then 0w1 else b)
+                                          (tga (0w0, 0w24, 0wx20, body24))))
+      val () = Harness.check "detect TGA (hand-built and encoder output)"
+                 (I.detect (tga (0w0, 0w24, 0wx00, body24)) = SOME I.TGA
+                  andalso I.detect (I.encodeTga img) = SOME I.TGA)
+      val () = Harness.check "detect needs the whole 18-byte TGA header"
+                 (I.detect (slice (tga (0w0, 0w24, 0wx00, body24), 0, SOME 17)) = NONE)
+      val () = checkImage "decode dispatches to TGA"
+                 (2, 2, bottomFirst) (I.decode (tga (0w0, 0w24, 0wx00, body24)))
+      val () = Harness.check "0x0 TGA round-trips"
+                 (let val d = I.decodeTga (I.encodeTga (I.fill (0, 0) (px (0,0,0,0))))
+                  in #width d = 0 andalso #height d = 0 end)
     in () end
 end

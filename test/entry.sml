@@ -7,6 +7,11 @@ fun runAllSuites () =
   ; PngTests.run ()
   ; RoundtripTests.run ()
   ; EdgeTests.run ()
+  ; PixelTests.run ()
+  ; PngMoreTests.run ()
+  ; PngConformanceTests.run ()
+  ; BmpMoreTests.run ()
+  ; PropTests.run ()
   ; Harness.run () )
 
 fun main () =

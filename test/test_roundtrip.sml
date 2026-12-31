@@ -50,5 +50,16 @@ struct
       (* the IDAT must be a valid zlib stream -- inflate it directly *)
       val () = Harness.check "PNG detect on our own output"
                  (I.detect (I.encodePng img) = SOME I.PNG)
+      (* signature 8 + IHDR 25 + IDAT length and type 8 = 41; after the IDAT
+         payload come its CRC (4) and IEND (12) *)
+      val png = I.encodePng img
+      val raw = Inflate.zlib (slice (png, 41, SOME (Word8Vector.length png - 57)))
+      val () = Harness.checkInt "IDAT inflates to height * (1 + 4 * width) bytes"
+                 (4 * (1 + 4 * 5), Word8Vector.length raw)
+      val () = Harness.check "every scanline starts with filter type 0, then the RGBA row"
+                 (List.all (fn y => Word8Vector.sub (raw, 21 * y) = 0w0
+                                    andalso dataEq (slice (raw, 21 * y + 1, SOME 20),
+                                                    slice (#data img, 20 * y, SOME 20)))
+                           [0, 1, 2, 3])
     in () end
 end

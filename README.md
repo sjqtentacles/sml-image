@@ -16,10 +16,10 @@ compilers.*
 
 | Format | Decode | Encode |
 | ------ | :----: | :----: |
-| **PNM** (PPM `P3`/`P6`, PGM `P2`/`P5`) | yes | `P6` (PPM) & `P5` (PGM) |
-| **BMP** (uncompressed 24/32-bit, 32-bit `BI_BITFIELDS`, top-down & bottom-up) | yes | 32-bit top-down (V4 header with alpha mask unless fully opaque) |
-| **TGA** (uncompressed truecolor, type 2, 24/32-bit) | yes | 32-bit |
-| **PNG** (8-bit gray / GA / RGB / RGBA; filters None/Sub/Up/Average/Paeth) | yes | 8-bit RGBA |
+| **PNM** (PPM `P3`/`P6`, PGM `P2`/`P5`, maxval 255) | yes | `P6` (PPM) & `P5` (PGM) |
+| **BMP** (1/4/8-bit palettised incl. `BI_RLE8`/`BI_RLE4`, 16-bit 5-5-5 / `BI_BITFIELDS`, 24-bit, 32-bit `BI_RGB` / `BI_BITFIELDS`; top-down & bottom-up; header sizes 12 and 40 or more) | yes | 32-bit top-down (V4 header with alpha mask unless fully opaque), or 24-bit bottom-up |
+| **TGA** (uncompressed truecolor, type 2, 24/32-bit, either origin) | yes | 32-bit |
+| **PNG** (gray, RGB, palette, gray+alpha, RGBA at every legal bit depth 1/2/4/8/16; `tRNS`; all five filters; Adam7 interlace) | yes | 8-bit RGBA |
 
 PNG decoding integrates the vendored [`sml-inflate`](https://github.com/sjqtentacles/sml-inflate)
 for zlib/DEFLATE plus its CRC-32 / Adler-32; [`sml-color`](https://github.com/sjqtentacles/sml-color)
@@ -54,12 +54,19 @@ val getPixel : image -> int * int -> rgba8
 val setPixel : image -> int * int -> rgba8 -> image
 val fill     : int * int -> rgba8 -> image
 
+val make       : int * int * Word8Vector.vector -> image          (* checked constructor *)
+val tabulate   : int * int -> (int * int -> rgba8) -> image       (* f (x, y), row-major *)
+val setPixels  : image -> ((int * int) * rgba8) list -> image     (* many updates, one copy *)
+val foldPixels : ((int * int) * rgba8 * 'a -> 'a) -> 'a -> image -> 'a
+val mapPixels  : ((int * int) * rgba8 -> rgba8) -> image -> image
+
 val decodePnm : Word8Vector.vector -> image
 val encodePpm : image -> Word8Vector.vector
 val encodePgm : image -> Word8Vector.vector
 
 val decodeBmp : Word8Vector.vector -> image
-val encodeBmp : image -> Word8Vector.vector
+val encodeBmp : image -> Word8Vector.vector     (* 32-bit, keeps alpha *)
+val encodeBmp24 : image -> Word8Vector.vector   (* 24-bit bottom-up, drops alpha *)
 
 val decodeTga : Word8Vector.vector -> image
 val encodeTga : image -> Word8Vector.vector
@@ -81,6 +88,21 @@ formats: an image whose RGBA data would exceed 2^31-1 bytes raises `Image`.
 `encodePng` rejects a zero width or height (invalid in PNG), and `encodeTga` a
 side above 65535.
 
+`setPixel` copies the whole image, so building an image pixel by pixel with it
+is quadratic. Use `tabulate` (one call of your function per pixel, rows first),
+`mapPixels`, or `setPixels` for a batch of updates; all three are linear.
+`make (w, h, data)` is the record `{ width = w, height = h, data = data }`
+after checking that `data` holds exactly `4 * w * h` bytes.
+
+How samples become RGBA8:
+
+- PNG 16-bit samples keep their high byte; 1/2/4-bit gray is stretched to
+  0..255. A palette entry takes its alpha from `tRNS`; in gray and RGB images
+  the single colour named by `tRNS` (compared at full depth) gets alpha 0.
+- BMP palettised, 16-bit `BI_RGB` and 24-bit pixels are opaque. `BI_BITFIELDS`
+  channels of any width are rescaled to 8 bits (rounded to nearest).
+- `encodePgm` writes luma `(77*r + 150*g + 29*b) div 256`.
+
 ## Example
 
 ```sml
@@ -88,6 +110,21 @@ side above 65535.
 val img  = Image.decode blob
 val img' = Image.setPixel img (0, 0) { r=0wxFF, g=0w0, b=0w0, a=0wxFF }
 val png  = Image.encodePng img'
+
+(* Build a 64x64 gradient in one pass, then invert it. *)
+val grad = Image.tabulate (64, 64)
+             (fn (x, y) => { r = Word8.fromInt (4 * x), g = Word8.fromInt (4 * y),
+                             b = 0w128, a = 0wxFF })
+val inv  = Image.mapPixels
+             (fn (_, { r, g, b, a }) => { r = 0w255 - r, g = 0w255 - g, b = 0w255 - b, a = a })
+             grad
+
+(* Count the fully transparent pixels of any image. *)
+fun transparent img =
+  Image.foldPixels (fn (_, { a, ... }, n) => if a = 0w0 then n + 1 else n) 0 img
+
+(* A BMP that every viewer opens (no alpha). *)
+val bmp = Image.encodeBmp24 inv
 ```
 
 ## Building & testing
@@ -97,13 +134,13 @@ make test        # build + run under MLton
 make test-poly   # run under Poly/ML
 make all-tests   # both compilers
 make example     # render assets/demo.png (the image above)
-make fixtures    # regenerate test/fixtures.sml (needs python3)
+make fixtures    # regenerate test/fixtures_png.sml and test/fixtures_bmp.sml (needs python3 + Pillow)
 ```
 
 ### Test fixtures
 
-The PNG fixtures in `test/fixtures.sml` are produced **outside this repo** by
-Python's `zlib` with manual chunk assembly (`bin/gen_fixtures.py`), exercising
+The PNG fixtures in `test/fixtures.sml` were produced **outside this repo** by
+Python's `zlib` with manual chunk assembly (their generator is not kept here), exercising
 every filter type (None/Sub/Up/Average/Paeth) and color type (grayscale,
 grayscale+alpha, RGB, RGBA) against a known raster. This validates the decoder
 against an independent encoder. BMP/TGA/PNM are checked via encode/decode
@@ -111,12 +148,53 @@ round-trips and hand-built byte streams; edge cases cover 1×1, 0-dimension and
 oversized images, BMP channel masks, BMP row padding, TGA origin/flip, out-of-range access, truncated files,
 bad signatures, and checksum mismatches.
 
+Two more fixture files come from generators kept in `tools/` (`make fixtures`
+runs both). Every file in them is written by those scripts; the repository
+contains no third-party test image.
+
+- `test/fixtures_png.sml` (`python3 -I tools/gen_png_fixtures.py`, needs
+  Pillow): 122 PNG files covering each colour type at each legal bit depth,
+  plain and Adam7, palettes with and without `tRNS`, `tRNS` colour keys on gray
+  and RGB at every depth, all five filters, one to five `IDAT` chunks, widths
+  that leave unused bits in a row, and sizes down to 1x1 (where most Adam7
+  passes are empty). Each is compared with the CRC-32 of its expected RGBA8
+  raster, which comes from the generated samples and is checked against
+  Pillow's reading of the file before it is written out.
+- `test/fixtures_bmp.sml` (`python3 -I tools/gen_bmp_fixtures.py`, needs
+  Pillow): 23 BMP files, one per header size, bit depth and compression, each
+  also decoded by Pillow to the recorded raster.
+
+The run-length decoder is also checked against the two worked examples in the
+BMP format documentation. Robustness tests change every byte of a set of PNG
+and BMP files (for PNG also with the chunk CRCs repaired) and cut them at every
+length: the decoder must return an image or raise `Image`, nothing else.
+Round-trip laws run over images from a seeded generator. The suite has 564
+checks and prints the same bytes under MLton and Poly/ML.
+
 ## Notes & limitations
 
 - BMP: the fourth byte of a 32-bit `BI_RGB` pixel is officially unused. It is read
   as alpha unless it is 0 in every pixel, in which case the image is opaque.
-- PNG: 8-bit depth, non-interlaced. Palette (color type 3) and 16-bit depth are
-  rejected with a clear error rather than mis-decoded.
+- PNG: every standard image decodes, but the result is always RGBA8: 16-bit
+  samples lose their low byte, and colour chunks (`gAMA`, `sRGB`, `iCCP`, ...)
+  are ignored. Chunk order is checked: an unknown critical chunk, a second
+  `IHDR`/`PLTE`, separated `IDAT` chunks or a non-empty `IEND` raise `Image`.
+- PNG, stricter than before on damaged chunks: a `PLTE` whose length is 0, not
+  a multiple of 3 or above 768 raises `Image` in every colour type (it used to
+  be ignored outside palette images), and so does a `tRNS` of the wrong length
+  in a grayscale (not 2 bytes) or RGB (not 6 bytes) image. A `tRNS` in an image
+  that has an alpha channel is ignored.
+- BMP: an index beyond the colour table raises `Image`. Run-length pixels that
+  are never written get index 0; runs past the right or top edge are clipped.
+- BMP run-length limit: a `BI_RLE8`/`BI_RLE4` file does not have to contain its
+  pixels, so a 60-byte file could declare a 2 GB image. Run-length bitmaps that
+  declare more than 2^26 (67,108,864) pixels raise `Image`. Other BMP variants
+  are bounded by the file size instead.
+- Every function that takes an image rejects one whose `4 * width * height`
+  exceeds 2^31-1 with a zero side counted as 1 (for example 2^30 x 0), so the
+  encoders behave the same under both compilers.
+- TGA: only uncompressed truecolor (type 2); Netpbm: only maxval 255, no
+  `P1`/`P4`/`P7`.
 - The PNG encoder writes filter-None scanlines inside *stored* (uncompressed)
   DEFLATE blocks wrapped in a valid zlib stream — small and trivially correct,
   decodable by any conformant inflater (it round-trips through `sml-inflate`).

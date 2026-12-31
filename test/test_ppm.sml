@@ -60,5 +60,56 @@ struct
       val () = Harness.check "comment directly after maxval (binary)"
                  (I.getPixel (I.decodePnm (text "P6 1 1 255#a b\n\001\002\003")) (0,0)
                   = px (1,2,3,255))
+
+      val _ = Harness.section "encodePgm / encodePpm bytes"
+      (* luma (77 r + 150 g + 29 b) div 256: red 255 -> 76, (10,20,30) -> 18 *)
+      val two = I.make (2, 1, bytes [0w255,0w0,0w0,0w7, 0w10,0w20,0w30,0w255])
+      val () = checkData "encodePgm: header and luma bytes"
+                 (Word8Vector.concat [text "P5\n2 1\n255\n", bytes [0w76, 0w18]],
+                  I.encodePgm two)
+      val () = checkData "encodePpm: header and RGB bytes, alpha dropped"
+                 (Word8Vector.concat [text "P6\n2 1\n255\n",
+                                      bytes [0w255,0w0,0w0, 0w10,0w20,0w30]],
+                  I.encodePpm two)
+      val () = checkData "encodePgm: white stays 255, black 0, pure green 149, pure blue 28"
+                 (Word8Vector.concat [text "P5\n4 1\n255\n", bytes [0w255, 0w0, 0w149, 0w28]],
+                  I.encodePgm (I.make (4, 1, bytes [0w255,0w255,0w255,0w0, 0w0,0w0,0w0,0w255,
+                                                    0w0,0w255,0w0,0w255, 0w0,0w0,0w255,0w255])))
+      val () = checkImage "decodePnm (encodePgm img) is gray and opaque"
+                 (2, 1, bytes [0w76,0w76,0w76,0w255, 0w18,0w18,0w18,0w255])
+                 (I.decodePnm (I.encodePgm two))
+      val () = checkData "encodePgm of a 0x2 image is the header alone"
+                 (text "P5\n0 2\n255\n", I.encodePgm (I.fill (0, 2) (px (1,2,3,4))))
+      val () = Harness.check "0x2 PPM round-trips its dimensions"
+                 (let val d = I.decodePnm (I.encodePpm (I.fill (0, 2) (px (1,2,3,4))))
+                  in #width d = 0 andalso #height d = 2 end)
+
+      val _ = Harness.section "ASCII P2 / P3 rasters"
+      val () = checkImage "P2 3x2"
+                 (3, 2, bytes [0w0,0w0,0w0,0w255, 0w7,0w7,0w7,0w255, 0w255,0w255,0w255,0w255,
+                               0w100,0w100,0w100,0w255, 0w1,0w1,0w1,0w255, 0w9,0w9,0w9,0w255])
+                 (I.decodePnm (text "P2\n3 2\n255\n0 7 255\n100 1 9\n"))
+      val () = checkImage "P3 2x2 with mixed whitespace"
+                 (2, 2, bytes [0w1,0w2,0w3,0w255, 0w4,0w5,0w6,0w255,
+                               0w7,0w8,0w9,0w255, 0w10,0w11,0w12,0w255])
+                 (I.decodePnm (text "P3 2 2 255\n1 2 3\t4 5 6\r\n7 8 9 10\n11 12"))
+      val () = Harness.check "P2 and P5 of the same samples decode alike"
+                 (sameImage (I.decodePnm (text "P2 2 1 255 65 66"),
+                             I.decodePnm (text "P5 2 1 255 AB")))
+      val () = Harness.check "P3 and P6 of the same samples decode alike"
+                 (sameImage (I.decodePnm (text "P3 1 1 255 65 66 67"),
+                             I.decodePnm (text "P6 1 1 255 ABC")))
+
+      val _ = Harness.section "Netpbm detect and dispatch"
+      val () = Harness.check "detect P2, P3, P5, P6"
+                 (List.all (fn s => I.detect (text s) = SOME I.PNM) ["P2", "P3", "P5", "P6"])
+      val () = Harness.check "detect on encodePpm and encodePgm output"
+                 (I.detect (I.encodePpm two) = SOME I.PNM
+                  andalso I.detect (I.encodePgm two) = SOME I.PNM)
+      val () = Harness.check "detect rejects P0 and P7"
+                 (I.detect (text "P0") = NONE andalso I.detect (text "P7") = NONE)
+      val () = checkImage "decode dispatches to PNM"
+                 (1, 1, bytes [0w1,0w2,0w3,0w255])
+                 (I.decode (text "P3 1 1 255 1 2 3"))
     in () end
 end
