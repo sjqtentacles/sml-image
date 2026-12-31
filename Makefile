@@ -4,7 +4,8 @@
 #   make test       build + run tests under MLton
 #   make test-poly  run tests under Poly/ML (use-and-run; no link step)
 #   make all-tests  run the suite under both compilers
-#   make fixtures   regenerate test/fixtures.sml (python zlib + manual PNG)
+#   make fixtures   regenerate test/fixtures_png.sml and test/fixtures_bmp.sml
+#                   (python3 + Pillow; test/fixtures.sml has no generator here)
 #   make clean      remove build artifacts
 #
 # Layout B (dependent): own sources live in src/; sml-inflate and sml-color are
@@ -41,7 +42,7 @@ test: $(BIN)/test-mlton
 # its own. Load vendored deps first (inflate, then color), then image, then the
 # test driver.
 poly test-poly:
-	printf 'use "$(INFLATEDIR)/inflate.sig";\nuse "$(INFLATEDIR)/inflate.sml";\nuse "$(COLORDIR)/color.sig";\nuse "$(COLORDIR)/color.sml";\nuse "src/image.sig";\nuse "src/image.sml";\nuse "test/harness.sml";\nuse "test/fixtures.sml";\nuse "test/support.sml";\nuse "test/test_ppm.sml";\nuse "test/test_bmp_tga.sml";\nuse "test/test_png.sml";\nuse "test/test_roundtrip.sml";\nuse "test/test_edge.sml";\nuse "test/entry.sml";\nuse "test/main.sml";\n' | $(POLY) -q --error-exit
+	printf 'use "$(INFLATEDIR)/inflate.sig";\nuse "$(INFLATEDIR)/inflate.sml";\nuse "$(COLORDIR)/color.sig";\nuse "$(COLORDIR)/color.sml";\nuse "src/image.sig";\nuse "src/image.sml";\nuse "test/harness.sml";\nuse "test/fixtures.sml";\nuse "test/fixtures_png.sml";\nuse "test/fixtures_bmp.sml";\nuse "test/support.sml";\nuse "test/test_ppm.sml";\nuse "test/test_bmp_tga.sml";\nuse "test/test_png.sml";\nuse "test/test_roundtrip.sml";\nuse "test/test_edge.sml";\nuse "test/test_pixels.sml";\nuse "test/test_png_more.sml";\nuse "test/test_png_suite.sml";\nuse "test/test_bmp_more.sml";\nuse "test/test_props.sml";\nuse "test/entry.sml";\nuse "test/main.sml";\n' | $(POLY) -q --error-exit
 
 all-tests: test test-poly verify-identical
 
@@ -50,7 +51,8 @@ example-poly:
 	sh tools/polybuild -r examples/sources.mlb
 
 fixtures:
-	python3 bin/gen_fixtures.py
+	python3 -I tools/gen_png_fixtures.py > test/fixtures_png.sml
+	python3 -I tools/gen_bmp_fixtures.py > test/fixtures_bmp.sml
 
 $(BIN):
 	mkdir -p $(BIN)

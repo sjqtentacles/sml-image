@@ -6,11 +6,18 @@ $(SML_LIB)/basis/basis.mlb
 
 harness.sml
 fixtures.sml
+fixtures_png.sml
+fixtures_bmp.sml
 support.sml
 test_ppm.sml
 test_bmp_tga.sml
 test_png.sml
 test_roundtrip.sml
 test_edge.sml
+test_pixels.sml
+test_png_more.sml
+test_png_suite.sml
+test_bmp_more.sml
+test_props.sml
 entry.sml
 main.sml

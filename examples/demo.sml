@@ -1,7 +1,7 @@
 (* sml-image demo: builds a deterministic RGBA raster (a radial disc over a
-   coordinate gradient with a grid and border), encodes it to PNG via
-   Image.encodePng, round-trips it back through Image.decode to prove the codec
-   is self-consistent, then writes assets/demo.png.
+   coordinate gradient with a grid and border) with Image.tabulate, encodes it
+   to PNG via Image.encodePng, round-trips it back through Image.decode to
+   prove the codec is self-consistent, then writes assets/demo.png.
 
    Output is byte-identical across MLton and Poly/ML: the raster is built purely
    from integer arithmetic and the PNG encoder is deterministic. *)
@@ -30,21 +30,16 @@ fun colorAt (x, y) =
     else (clampByte x, clampByte y, 110, 255)        (* gradient background *)
   end
 
-val data =
-  Word8Vector.tabulate
-    (4 * width * height, fn i =>
-       let
-         val p = i div 4
-         val ch = i mod 4
-         val x = p mod width
-         val y = p div width
-         val (r, g, b, a) = colorAt (x, y)
-         val v = case ch of 0 => r | 1 => g | 2 => b | _ => a
-       in
-         Word8.fromInt v
+(* Image.tabulate calls colorAt once per pixel, rows first. *)
+val img : Image.image =
+  Image.tabulate (width, height)
+    (fn xy =>
+       let val (r, g, b, a) = colorAt xy
+       in { r = Word8.fromInt r, g = Word8.fromInt g,
+            b = Word8.fromInt b, a = Word8.fromInt a }
        end)
 
-val img : Image.image = { width = width, height = height, data = data }
+val data = #data img
 
 val png = Image.encodePng img
 

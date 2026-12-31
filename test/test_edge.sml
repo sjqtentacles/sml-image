@@ -33,9 +33,9 @@ struct
                  (fn () => I.fill (65536, 65536) (px (0,0,0,0)))
 
       val _ = Harness.section "out-of-range pixel access"
-      val () = Harness.checkRaises "getPixel beyond width"
+      val () = checkImageExn "getPixel beyond width"
                  (fn () => I.getPixel one (1, 0))
-      val () = Harness.checkRaises "getPixel negative"
+      val () = checkImageExn "getPixel negative"
                  (fn () => I.getPixel one (~1, 0))
       val short = { width = 1, height = 1, data = bytes [] } : I.image
       val () = checkImageExn "getPixel on data of the wrong length"
@@ -46,16 +46,18 @@ struct
                  (fn () => I.getPixel { width = 65536, height = 65536, data = bytes [] } (0, 0))
 
       val _ = Harness.section "malformed PNG"
-      val () = Harness.checkRaises "bad PNG signature"
+      val () = checkImageExn "bad PNG signature"
                  (fn () => I.decodePng (Word8Vector.fromList [0w0,0w1,0w2,0w3,0w4,0w5,0w6,0w7,0w8]))
-      val () = Harness.checkRaises "truncated PNG (no IEND)"
+      val () = checkImageExn "truncated PNG (no IEND)"
                  (fn () => I.decodePng (truncEnd (Fixtures.png_rgba_none, 12)))
-      val () = Harness.checkRaises "corrupt IDAT zlib (bad adler)"
+      val () = checkImageExn "corrupt IDAT zlib (bad adler)"
                  (fn () =>
                     let
                       val v = Fixtures.png_rgba_none
                       val n = Word8Vector.length v
-                      (* flip a byte inside the IDAT region (not the trailing CRC) *)
+                      (* byte 40 is the last letter of the chunk type "IDAT": the
+                         chunk CRC no longer matches. Damage inside the zlib
+                         data is tested below ("wrong Adler-32 ..."). *)
                       val corrupt =
                         Word8Vector.mapi
                           (fn (i, b) => if i = 40 then b + 0w1 else b) v
@@ -108,9 +110,9 @@ struct
                  (fn () => rebuild [ihdr (bytes [0wxFF,0wxFF,0wxFF,0wxFF], be 1), idat])
 
       val _ = Harness.section "malformed BMP / TGA"
-      val () = Harness.checkRaises "bad BMP magic"
+      val () = checkImageExn "bad BMP magic"
                  (fn () => I.decodeBmp (Word8Vector.fromList [0w0,0w0,0w0,0w0]))
-      val () = Harness.checkRaises "TGA RLE type unsupported"
+      val () = checkImageExn "TGA RLE type unsupported"
                  (fn () =>
                     let val v = I.encodeTga one
                     in I.decodeTga (Word8Vector.mapi
@@ -139,5 +141,10 @@ struct
       val _ = Harness.section "format detection"
       val () = Harness.check "detect returns NONE on garbage"
                  (I.detect (Word8Vector.fromList [0w0, 0w1]) = NONE)
+      val () = Harness.check "detect returns NONE on empty input"
+                 (I.detect (bytes []) = NONE)
+      val () = checkImageExn "decode of unrecognized bytes"
+                 (fn () => I.decode (bytes [0w0, 0w1]))
+      val () = checkImageExn "decode of empty input" (fn () => I.decode (bytes []))
     in () end
 end
